@@ -564,14 +564,24 @@ var CORE = (function () {
     var W = wp.width, H = wp.height, d = wp.data;
     var gv = function (x, y) { x = Math.round(x * pxmm); y = Math.round(y * pxmm); if (x < 0 || y < 0 || x >= W || y >= H) return 255; var i = (y * W + x) * 4; return (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000; };
     var mean = function (cx, cy, r) { var s = 0, k = 0; for (var dy = -r; dy <= r + 1e-9; dy += 0.2) for (var dx = -r; dx <= r + 1e-9; dx += 0.2) { s += gv(cx + dx, cy + dy); k++; } return s / k; };
+    // a sheet that bows can move the strip a millimetre or two even when the corner squares sit right:
+    // slide the 4 outlines around first and read them where they really are
+    var hs0 = PID.size / 2, per = function (cx, cy, h) { var s = 0; for (var t = -h; t <= h + 1e-9; t += h / 4) { s += gv(cx + t, cy - h) + gv(cx + t, cy + h) + gv(cx - h, cy + t) + gv(cx + h, cy + t); } return s / 36; };
+    var best = -1e9, ox = 0, oy = 0;
+    for (var sy = -2; sy <= 2.001; sy += 0.25) for (var sx = -3; sx <= 3.001; sx += 0.25) {
+      var sc = 0;
+      for (var b0 = 0; b0 < 4; b0++) { var qx = PID.x[b0] + hs0 + sx, qy = PID.y + hs0 + sy; sc += per(qx, qy, hs0 + 0.9) - per(qx, qy, hs0); }
+      sc -= 0.5 * (Math.abs(sx) + Math.abs(sy));
+      if (sc > best) { best = sc; ox = sx; oy = sy; }
+    }
     var n = 0;
     for (var b = 0; b < 4; b++) {
-      var cx = PID.x[b] + PID.size / 2, cy = PID.y + PID.size / 2, hs = PID.size / 2;
+      var cx = PID.x[b] + PID.size / 2 + ox, cy = PID.y + PID.size / 2 + oy, hs = PID.size / 2;
       var c = mean(cx, cy, 0.7);
       var edge = Math.min(mean(cx - hs, cy, 0.25), mean(cx + hs, cy, 0.25), mean(cx, cy - hs, 0.25), mean(cx, cy + hs, 0.25));
       var out = Math.max(mean(cx, cy - hs - 1.6, 0.4), mean(cx - hs - 1.75, cy, 0.4), mean(cx + hs + 1.75, cy, 0.4));      // the paper right beside it
       // filled: the middle is as dark as the outline; hollow: lighter (a blurry photo greys the middle a little)
-      if (out - edge > 15 && (out - c) / (out - edge) > 0.82) n |= 1 << b;
+      if (out - edge > 15 && (out - c) / (out - edge) > 0.6) n |= 1 << b;
     }
     return n;
   }
@@ -650,7 +660,7 @@ function loop(){
   if (!S.stream) return;
   if (!v.videoWidth || S.busy) { S.tick = setTimeout(loop, 80); return; }
   var a = grayOf(v, v.videoWidth, v.videoHeight, 800), r = CORE.analyze(a.g, a.w, a.h, a.sat), now = Date.now();
-  drawOverlay(r.corners, a, v);
+  drawOverlay(smooth(r.corners, a), a, v);
   var seen = !!r.corners && r.guess !== 'paper';
   if (!seen) { S.lost++; S.hist = []; if (S.lost >= 2) S.armed = true; }
   else {
@@ -673,6 +683,26 @@ function loop(){
   else $('hint').textContent = steady ? 'بصوّر…' : 'ثبّت الموبايل لحظة…';
   if (S.mode === 'auto' && seen && steady && S.armed && !same) { S.capC = r.corners; take(v, true); return; }
   S.tick = setTimeout(loop, 60);
+}
+// what the green frame shows: calm, not every frame's guess. A new spot must be seen twice in a row before
+// the frame jumps there; small moves glide; a frame seen once (a guess on a busy desk) never shows.
+function smooth(c, a){
+  var M = Math.max(a.w, a.h), far = function(p, q){ var m = 0; p.forEach(function(x, i){ m = Math.max(m, Math.hypot(x[0] - q[i][0], x[1] - q[i][1])); }); return m; };
+  if (!c) { S.smMiss = (S.smMiss || 0) + 1; if (S.smMiss >= 3) { S.sm = null; S.smNew = null; } return S.sm; }
+  S.smMiss = 0;
+  if (!S.sm) {
+    if (S.smNew && far(c, S.smNew) < 0.05 * M) { S.sm = c.map(function(q){ return q.slice(); }); S.smNew = null; }
+    else S.smNew = c;
+    return S.sm;
+  }
+  if (far(c, S.sm) > 0.08 * M) {
+    if (S.smNew && far(c, S.smNew) < 0.05 * M) { S.sm = c.map(function(q){ return q.slice(); }); S.smNew = null; }
+    else S.smNew = c;
+    return S.sm;
+  }
+  S.smNew = null;
+  S.sm = S.sm.map(function(q, i){ return [q[0] + 0.5 * (c[i][0] - q[0]), q[1] + 0.5 * (c[i][1] - q[1])]; });
+  return S.sm;
 }
 function drawOverlay(c, a, v){
   var cv = $('ov'), box = $('cam').getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
