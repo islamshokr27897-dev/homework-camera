@@ -1157,7 +1157,7 @@ function renderParts(where){
 $('wipe').onclick = function(){
   var b = this; if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'متأكد؟ دوس تاني'; setTimeout(function(){ b.dataset.sure = ''; b.textContent = 'امسح الصور من الموبايل'; }, 4000); return; }
   b.dataset.sure = ''; b.textContent = 'امسح الصور من الموبايل';
-  S.pages.forEach(free); S.pages = []; wipeSaved(); S.savedMeta = null; show('s-home');
+  S.pages.forEach(free); S.pages = []; S.savedMeta = null; wipeSaved().then(function(){ show('s-home'); });
 };
 
 $('resend').onclick = function(){ S.sendSure = true; $('send').onclick(); };
@@ -1168,7 +1168,7 @@ $('tell').onclick = function(){
     .then(function(){ $('tell-note').textContent = 'Check the channel.'; })
     .catch(function(){ $('tell-note').textContent = 'ممكن ماتكونش وصلت. اكتبلي في الشات «صحح الصور اللي بعتها».'; });
 };
-$('again').onclick = function(){ S.pages.forEach(free); S.pages = []; wipeSaved(); S.savedMeta = null; $('resume').style.display = 'none'; show('s-home'); };
+$('again').onclick = function(){ S.pages.forEach(free); S.pages = []; S.savedMeta = null; $('resume').style.display = 'none'; wipeSaved().then(function(){ show('s-home'); }); };
 document.querySelectorAll('.step button').forEach(function(b){ b.addEventListener('click', function(){ if (S.pages.length) saveMeta(); }); });
 $('grp').addEventListener('change', function(){ if (S.pages.length) saveMeta(); });
 render();
