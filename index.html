@@ -754,13 +754,30 @@ function grayOf(src, w, h, long){
   }
   return { g: g, sat: sat, w: W, h: H, k: k, canvas: cv, img: img };
 }
+// inside the frame must look like paper: white or grey, not coloured. A green tablecloth or a patterned rug
+// that happens to throw up dark blobs is full of colour; paper under a phone's light stays near grey.
+function paperLike(a, c){
+  var d = a.img.data, v = [];
+  for (var i = 1; i < 15; i++) for (var j = 1; j < 15; j++) {
+    var u = i / 15, t = j / 15;
+    var x = Math.round((1 - t) * ((1 - u) * c[0][0] + u * c[1][0]) + t * ((1 - u) * c[2][0] + u * c[3][0]));
+    var y = Math.round((1 - t) * ((1 - u) * c[0][1] + u * c[1][1]) + t * ((1 - u) * c[2][1] + u * c[3][1]));
+    if (x < 0 || y < 0 || x >= a.w || y >= a.h) continue;
+    var o = (y * a.w + x) * 4; v.push(Math.max(d[o], d[o + 1], d[o + 2]) - Math.min(d[o], d[o + 1], d[o + 2]));
+  }
+  if (!v.length) return false;
+  v.sort(function(p, q){ return p - q; });
+  return v[v.length >> 1] < 35;
+}
 function loop(){
   var v = $('vid');
   if (!S.stream) return;
   if (!v.videoWidth || S.busy) { S.tick = setTimeout(loop, 80); return; }
   var a = grayOf(v, v.videoWidth, v.videoHeight, 800), r = CORE.analyze(a.g, a.w, a.h, a.sat), now = Date.now();
   drawOverlay(smooth(r.corners, a), a, v);
-  var seen = !!r.corners && r.guess !== 'paper';
+  // only the printed frame counts: the 4 black squares AND the page-number strip looking like little squares
+  // on paper. A patterned tablecloth or a rug can throw up 4 dark blobs; it never shows the strip.
+  var seen = !!r.corners && r.guess !== 'paper' && (r.sq || 0) >= 0.25 && paperLike(a, r.corners);
   if (!seen) { S.lost++; S.hist = []; if (S.lost >= 2) S.armed = true; }
   else {
     S.lost = 0; S.hist.push({ t: now, c: r.corners, p: r.page }); S.hist = S.hist.filter(function(h){ return now - h.t < 700; });
@@ -822,6 +839,12 @@ function take(v, auto){
   setTimeout(function(){
     process(cv, cv.width, cv.height, function(p){
       S.busy = false;
+      if (auto && !p.frame) {
+        // the full photo shows no printed frame (the camera had already moved on, or it was the cloth under the
+        // sheet): never keep it, just look again
+        free(p); S.retry = 0; S.lastAt = Date.now(); S.hist = []; S.armed = true;
+        $('hint').textContent = 'مش شايف الورقة كويس، بدوّر عليها تاني…'; S.tick = setTimeout(loop, 250); return;
+      }
       if (auto && (p.bad || p.soft) && (S.retry || 0) < 2) { S.retry = (S.retry || 0) + 1; free(p); $('hint').textContent = 'اتهزت شوية، هصوّرها تاني لوحدي…'; S.hist = []; S.tick = setTimeout(loop, 250); return; }
       S.retry = 0;
       if (!auto) beep();
@@ -851,6 +874,8 @@ function process(src, w, h, cb){
     p.bad = true; p.why = 'مش لاقي حدود الورقة';
     return toBlob(full.canvas, p, cb);
   }
+  // a real frame: 4 squares (or 3 + a worked-out 4th) with the page-number strip where it should be
+  p.frame = !!r.corners && r.guess !== 'paper' && (r.sq || 0) >= 0.25 && paperLike(md, r.corners);
   var s = full.w / md.w, side = r.side ? r.side * s : 0;
   var cor = CORE.refine(full.g, full.w, full.h, r.corners.map(function(q){ return [q[0] * s, q[1] * s]; }), side, r.gi, full.sat);
   var wp = CORE.warp(full.img.data, full.w, full.h, cor, PXMM);
